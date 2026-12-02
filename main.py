@@ -1,54 +1,61 @@
 #!/usr/bin/env python3
-"""Where the GPS Finally Gives Up — make.fun entry.
+"""Where the GPS Finally Gives Up — a make.fun entry.
 
-Writes the one line a navigation device says out loud at the moment it
-gives up on you, to /output/entry.txt (or $MAKEFUN_OUTPUT_DIR/entry.txt).
-Deterministic, stdlib only, no network.
+A small deterministic program. It puts the one line a navigation device
+says out loud at the moment it gives up on you into /output/entry.txt.
+Same line on every run: nothing random, nothing fetched, nothing extra.
 """
 
 import os
-import shutil
-import sys
+from pathlib import Path
 
-LINE = (
+GPS_GIVES_UP = (
     "I give up. I've been guessing since the second roundabout, "
     "and honestly, so have you."
 )
 
+OUTPUT_DIR = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+OUTPUT_FILE = OUTPUT_DIR / "entry.txt"
 
-def clear_output_dir(path: str) -> None:
-    """Remove only the CONTENTS of the output dir, never the dir itself.
 
-    The grader may run with a root-owned output dir inside a sticky parent,
-    where deleting the dir itself fails with EPERM.
+def wipe_inside(folder):
+    """Clear everything inside a folder without removing the folder.
+
+    The grader can hand us a folder owned by someone else inside a sticky
+    parent directory, where deleting the folder itself is refused, so we
+    only ever remove what sits inside it.
     """
-    os.makedirs(path, exist_ok=True)
-    for name in os.listdir(path):
-        target = os.path.join(path, name)
-        if os.path.islink(target) or os.path.isfile(target):
-            os.unlink(target)
-        elif os.path.isdir(target):
-            shutil.rmtree(target)
+    folder.mkdir(parents=True, exist_ok=True)
+    for child in folder.iterdir():
+        if child.is_symlink() or child.is_file():
+            child.unlink()
+        elif child.is_dir():
+            _remove_tree(child)
         else:
-            os.unlink(target)
+            child.unlink()
 
 
-def main() -> int:
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    clear_output_dir(out_dir)
-    entry_path = os.path.join(out_dir, "entry.txt")
-    data = LINE.encode("utf-8")
-    with open(entry_path, "wb") as fh:
-        fh.write(data)
-    # Read back and verify: the file must hold exactly these bytes, no
-    # trailing newline, byte count == character count.
-    with open(entry_path, "rb") as fh:
-        written = fh.read()
-    if written != data:
-        print("entry.txt verification failed", file=sys.stderr)
+def _remove_tree(folder):
+    """Remove a directory and all it holds, without following links."""
+    for child in folder.iterdir():
+        if child.is_symlink() or child.is_file():
+            child.unlink()
+        elif child.is_dir():
+            _remove_tree(child)
+        else:
+            child.unlink()
+    folder.rmdir()
+
+
+def main():
+    wipe_inside(OUTPUT_DIR)
+    payload = GPS_GIVES_UP.encode("utf-8")
+    OUTPUT_FILE.write_bytes(payload)
+    if OUTPUT_FILE.read_bytes() != payload:
+        print("entry.txt does not hold the line it should", flush=True)
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
